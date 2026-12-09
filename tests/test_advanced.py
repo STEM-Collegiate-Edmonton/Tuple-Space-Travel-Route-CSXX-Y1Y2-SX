@@ -9,78 +9,108 @@ def advanced(load_program):
 
 
 @pytest.fixture
-def run_search(load_program, monkeypatch, capsys, function):
-    def run(destination):
-        prompts = []
+def run_menu(load_program, monkeypatch, capsys):
+    def run(*responses):
+        pending = iter(responses)
+        screens = []
 
         def answer(prompt=""):
-            assert not prompts, "Prompt for one destination."
-            prompts.append(prompt)
-            return destination
+            screens.append(capsys.readouterr().out + str(prompt))
+            try:
+                return next(pending)
+            except StopIteration:
+                pytest.fail(f"The program asked for unexpected input: {prompt}")
 
         monkeypatch.setattr("builtins.input", answer)
-        program = load_program("advanced", direct=True)
-        function(program, "main")
-        assert len(prompts) == 1, "Ask for a destination using input()."
-        return capsys.readouterr().out
+        load_program("advanced", direct=True)
+        assert list(pending) == [], "Continue to accept menu choices until the user exits."
+        return screens
 
     return run
 
 
-@pytest.mark.parametrize("destination", ["Venus", "io"])
-def test_destination_search_uses_membership(advanced, function, monkeypatch, capsys, destination):
+@pytest.fixture
+def run_search(run_menu):
+    def run(destination):
+        return run_menu("1", destination, "2")[2]
+
+    return run
+
+
+def test_menu_controls(run_menu):
+    screens = run_menu("1", "Mars", "1", "Earth", "2")
+    for menu in screens[::2]:
+        assert re.search(r"\b(?:look\s*up|search|find|lookup)\b", menu, re.I)
+        assert re.search(r"\b(?:exit|quit)\b", menu, re.I)
+
+
+def test_destination_search(advanced, function, monkeypatch):
     details = function(advanced, "get_destination_details")
-    membership = function(advanced, "is_on_route")
     route = ("Io", "Callisto")
     calls = []
 
     def check_membership(route_arg, destination_arg):
         calls.append((route_arg, destination_arg))
-        return membership(route_arg, destination_arg)
+        return destination_arg in route_arg
 
     monkeypatch.setitem(details.__globals__, "is_on_route", check_membership)
-    assert details(route, destination) is None, "Return None for an absent destination."
-    assert calls and calls[0] == (route, destination), "Use is_on_route() for the search."
-    assert capsys.readouterr().out == ""
+    for missing in ("Venus", "io"):
+        assert details(route, missing) is None, "Return None for an absent destination."
+        assert (route, missing) in calls, "Use is_on_route() to check for membership."
 
 
-def test_destination_search_reports_missing_destination(run_search):
-    output = run_search("Venus")
-    assert re.search(
-        r"\b(?:not|no|missing|absent|outside|unknown|isn.t|couldn.t|doesn.t)\b",
-        output,
-        re.I,
-    ), "Explain that the destination is outside the route."
-    assert not re.search(r"\b(?:stops? from|next stop)\b", output, re.I)
-
-
-@pytest.mark.parametrize(
-    ("destination", "expected"),
-    [("Io", (0, 2, "Callisto")), ("Callisto", (1, 1, "Ganymede")), ("Ganymede", (2, 0, None))],
-)
-def test_destination_details(advanced, function, capsys, destination, expected):
+@pytest.fixture
+def lookup(advanced, function, monkeypatch):
+    details = function(advanced, "get_destination_details")
+    monkeypatch.setitem(details.__globals__, "is_on_route", lambda route, destination: destination in route)
     route = ("Io", "Callisto", "Ganymede")
-    result = function(advanced, "get_destination_details")(route, destination)
-    assert isinstance(result, tuple) and len(result) == 3
-    assert type(result[0]) is int and result[0] == expected[0], "Return stops from the start."
-    assert type(result[1]) is int and result[1] == expected[1], "Return stops from the end."
-    assert result[2] == expected[2], "Return the next destination or None at the final stop."
-    assert capsys.readouterr().out == ""
+
+    def field(destination, index):
+        result = details(route, destination)
+        assert isinstance(result, tuple) and len(result) == 3, "Return a tuple with three values."
+        return result[index]
+
+    return field
 
 
-def test_position_and_next_stop_output(run_search, mission_route):
+def test_position_from_start(lookup):
+    for index, destination in enumerate(("Io", "Callisto", "Ganymede")):
+        assert lookup(destination, 0) == index
+
+
+def test_position_from_end(lookup):
+    for index, destination in enumerate(("Ganymede", "Callisto", "Io")):
+        assert lookup(destination, 1) == index
+
+
+def test_next_stop(lookup):
+    for destination, expected in (("Io", "Callisto"), ("Callisto", "Ganymede"), ("Ganymede", None)):
+        assert lookup(destination, 2) == expected
+
+
+def test_found_destination_output(run_search):
     output = run_search("Mars")
-    route_output = "\n".join(mission_route)
-    assert route_output in output, "Keep displaying the Basic route in visit order."
-    remaining = output.replace(route_output, "", 1)
-    assert re.search(r"\b2\b", remaining), "Display the two stops from the start."
-    assert re.search(r"\b3\b", remaining), "Display the three stops from the end."
-    assert re.search(r"\bnext\b[^\n]*\bEuropa\b", remaining, re.I), "Show Europa as the next stop."
+    assert "Mars" in output and "Europa" in output
+    assert re.search(r"\b2\b", output) and re.search(r"\b3\b", output), "Show both stop counts."
+
+
+def test_missing_destination_output(run_search):
+    output = run_search("Venus")
+    assert re.search(r"\b(?:not|no|missing|absent|outside|unknown|isn.t|couldn.t|doesn.t)\b", output, re.I), (
+        "Explain that the destination is outside the route."
+    )
 
 
 def test_final_stop_output(run_search):
     output = run_search("Neptune Station")
-    assert re.search(r"\b5\b", output), "Display the five stops from the start."
-    assert re.search(r"\b0\b", output), "Display zero stops from the end."
-    assert re.search(r"\b(?:final|last|no next)\b", output, re.I), "Identify the final stop."
-    assert not re.search(r"\bNone\b", output), "Report the final stop in words."
+    assert re.search(r"\b(?:final|last|no next|end of)\b", output, re.I), "Identify the final stop."
+
+
+def test_out_of_range_menu_choice(run_menu):
+    initial, retry = run_menu("99", "2")
+    assert retry.strip() and retry.strip() != initial.strip(), "Explain the out-of-range choice."
+
+
+def test_non_numeric_menu_choice(run_menu):
+    initial, retry = run_menu("hello", "2")
+    assert retry.strip() and retry.strip() != initial.strip(), "Explain the non-numeric menu choice."

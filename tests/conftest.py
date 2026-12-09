@@ -1,86 +1,92 @@
-from collections import defaultdict
 from pathlib import Path
-import runpy
 
 import pytest
 
+from program_loader import load_program as load_script
 
-ROOT = Path(__file__).resolve().parents[1]
+
 MISSION_ROUTE = ("Earth", "Luna Station", "Mars", "Europa", "Titan", "Neptune Station")
 
-BASIC_CRITERIA = {
-    "Tuple Usage": (3, ("test_tuple_usage",)),
-    "Index Access": (3, ("test_index_access", "test_basic_program_output")),
-    "Tuple Length": (3, ("test_tuple_length", "test_basic_program_output")),
-    "Traversing the Tuple": (4, ("test_traversing_the_tuple", "test_basic_program_output")),
-    "Membership Check": (3, ("test_membership_check", "test_basic_program_output")),
+RUBRIC = {
+    "basic": {
+        "Tuple Usage": (2, ('test_tuple_usage',)),
+        "Index Access": (3, ('test_index_access',)),
+        "Tuple Length": (3, ('test_tuple_length',)),
+        "Traversing the Tuple": (3, ('test_traversing_the_tuple',)),
+        "Membership Check": (3, ('test_membership_check',)),
+        "Basic Program Output": (2, ('test_basic_program_output',)),
+    },
+    "advanced": {
+        "Menu Controls": (1, ("test_menu_controls",)),
+        "Data Structure Manipulation": (1, (
+            "test_destination_search", "test_position_from_start", "test_position_from_end",
+            "test_next_stop", "test_found_destination_output", "test_final_stop_output",
+        )),
+        "Input Validation": (1, ("test_missing_destination_output", "test_out_of_range_menu_choice")),
+        "Error Handling": (1, ("test_non_numeric_menu_choice",)),
+    },
 }
 
-ADVANCED_CRITERIA = {
-    "Destination Search": (
-        1,
-        ("test_destination_search_uses_membership", "test_destination_search_reports_missing_destination"),
-    ),
-    "Position from Start": (
-        1,
-        ("test_destination_details", "test_position_and_next_stop_output", "test_final_stop_output"),
-    ),
-    "Position from End": (
-        1,
-        ("test_destination_details", "test_position_and_next_stop_output", "test_final_stop_output"),
-    ),
-    "Next Stop": (
-        1,
-        ("test_destination_details", "test_position_and_next_stop_output", "test_final_stop_output"),
-    ),
-}
+
+def rubric_key(nodeid):
+    path, _, test = nodeid.partition("::")
+    return Path(path).stem.removeprefix("test_"), test.partition("[")[0]
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item, call):
     report = yield
-    if report.failed and report.when in ("setup", "call"):
-        suites = {
-            "test_basic.py": ("Basic", BASIC_CRITERIA),
-            "test_advanced.py": ("Advanced", ADVANCED_CRITERIA),
-        }
-        if item.path.name in suites:
-            level, criteria = suites[item.path.name]
-            for criterion, (marks, test_names) in criteria.items():
-                if item.originalname in test_names:
-                    unit = "mark" if marks == 1 else "marks"
-                    report.sections.append(("RUBRIC", f"{level} — {criterion} ({marks} {unit})"))
+    level, test = rubric_key(item.nodeid)
+    if report.failed:
+        for title, (marks, tests) in RUBRIC.get(level, {}).items():
+            if test in tests:
+                unit = "mark" if marks == 1 else "marks"
+                report.sections.append(("RUBRIC", f"{level.title()} — {title} ({marks} {unit})"))
     return report
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_terminal_summary(terminalreporter):
-    failures_by_criterion = defaultdict(set)
-    for outcome in ("failed", "error"):
+    result = yield
+    reports = {}
+    for outcome in ("passed", "failed", "error", "skipped", "xfailed", "xpassed"):
         for report in terminalreporter.stats.get(outcome, ()):
-            for section, criterion in report.sections:
-                if section == "RUBRIC":
-                    failures_by_criterion[criterion].add(report.nodeid)
+            reports.setdefault(rubric_key(report.nodeid), []).append(report)
 
-    if failures_by_criterion:
-        terminalreporter.section("Rubric criteria to review")
-        for criterion, cases in sorted(failures_by_criterion.items()):
-            terminalreporter.write_line(criterion)
-            for case in sorted(cases):
-                terminalreporter.write_line(f"  {case}")
+    deselected = {rubric_key(item.nodeid) for item in terminalreporter.stats.get("deselected", ())}
+    terminalreporter.section("RUBRIC")
+    for level, criteria in RUBRIC.items():
+        if not any(key[0] == level for key in reports):
+            continue
+        terminalreporter.write_line(level.title())
+        earned = 0
+        available = 0
+        complete_suite = True
+        for title, (marks, tests) in criteria.items():
+            keys = [(level, test) for test in tests]
+            cases = [report for key in keys for report in reports.get(key, ())]
+            available += marks
+            if not cases or any(key not in reports or key in deselected for key in keys):
+                complete_suite = False
+                terminalreporter.write_line(f"  INCOMPLETE  {title}: —/{marks}")
+                continue
+            passed = all(report.passed and not getattr(report, "wasxfail", False) for report in cases)
+            points = marks if passed else 0
+            earned += points
+            status = "PASS" if passed else "REVIEW"
+            terminalreporter.write_line(f"  {status}  {title}: {points:g}/{marks:g}")
+        if complete_suite:
+            terminalreporter.write_line(f"  {level.title()} total: {earned:g}/{available:g}")
+    return result
 
 
 @pytest.fixture
-def load_program(monkeypatch):
-    def unexpected_input(prompt=""):
-        pytest.fail("Importing the program should not prompt for input.")
-
-    monkeypatch.setattr("builtins.input", unexpected_input)
-
+def load_program(monkeypatch, capsys):
     def load(level, direct=False):
-        return runpy.run_path(
-            str(ROOT / level / "main.py"),
-            run_name="__main__" if direct else f"student_{level}",
-        )
+        program = load_script(level, monkeypatch, direct=direct)
+        if not direct:
+            capsys.readouterr()
+        return vars(program)
 
     return load
 

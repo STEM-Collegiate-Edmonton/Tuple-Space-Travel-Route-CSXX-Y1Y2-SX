@@ -71,7 +71,7 @@ Neptune Station
 
 ### Running the Basic Program
 
-In `main()`, call each Basic function with `mission_route`. Print the first and last destinations and the number of destinations. Display the route in order and use `is_on_route()` to report whether Europa is included. Run `main()` when the file is run directly so the functions can also be imported on their own.
+When the file runs, call each Basic function with `mission_route`. Print the first and last destinations and the number of destinations. Display the route in order and use `is_on_route()` to report whether Europa is included.
 
 > Fully completing the Basic Requirements earns **16/20 marks, or 80%**.
 
@@ -79,16 +79,17 @@ In `main()`, call each Basic function with `mission_route`. Print the first and 
 
 | Assessment Item | Criteria | Marks |
 |---|---|---:|
-| Tuple Usage | Uses the provided tuple and passes it to the required functions. | 3 |
-| Index Access | Uses indexing to return the first and last destinations and displays both in `main()`. | 3 |
-| Tuple Length | Uses `len()` to return the number of destinations and displays the count in `main()`. | 3 |
-| Traversing the Tuple | Uses a `for` loop to display every destination in order. | 4 |
-| Membership Check | Uses `in` to return a Boolean and uses the result to report whether Europa is on the route. | 3 |
-| | **Total** | **16** |
+| Tuple Usage | Stores the provided route in a tuple. | 2 |
+| Index Access | get_route_endpoints() returns the first and last destinations. | 3 |
+| Tuple Length | count_destinations() returns the count. | 3 |
+| Traversing the Tuple | display_route() prints destinations in visit order. | 3 |
+| Membership Check | is_on_route() returns whether a destination is in the tuple. | 3 |
+| Basic Program Output | Shows the route information when the file runs. | 2 |
+|  | **Total** | **16** |
 
 ## Advanced Premise
 
-Extend your Basic program in the  `advanced` directory so a user can look up a destination on the fixed route. You may start by copying your completed Basic program.
+Extend your Basic program in `advanced/main.py` with a terminal menu for looking up destinations on the fixed route. You may start by copying your completed Basic program.
 
 ## Advanced Requirements
 
@@ -105,9 +106,19 @@ Extend your Basic program in the  `advanced` directory so a user can look up a d
 | `get_destination_details(mission_route, "Neptune Station")` | — | `(5, 0, None)` |
 | `get_destination_details(mission_route, "Venus")` | — | `None` |
 
-### Looking Up a Destination
+### Route Menu
 
-Keep the Basic output. Then use `input()` in `main()` to ask for one destination and pass the answer to `get_destination_details()`. Match the spelling and capitalization in the route. For a match, confirm that the destination is on the route, display both stop counts, and show either the next destination or a final-stop message. If the function returns `None`, tell the user that the destination is outside the route.
+Keep the Basic output, then show this menu.
+
+```text
+--- Mission Route ---
+1. Look up a destination
+2. Exit
+```
+
+- **Look up a destination** asks for a destination and passes it to `get_destination_details()`. Match the spelling and capitalization in the route. Show both stop counts and the next destination, or identify the final stop.
+- If the destination is outside the route, tell the user. Return to the menu after each lookup.
+- **Exit** ends the program. Explain out-of-range menu choices and let the user retry. Use `try` and `except` to handle menu entries that cannot be converted to an integer.
 
 A search for `Mars` could display the following output.
 
@@ -131,14 +142,13 @@ This is the final stop of the journey.
 
 | Assessment Item | Criteria | Marks |
 |---|---|---:|
-| Destination Search | Prompts for a destination, reuses the membership function, and handles a destination outside the route. | 1 |
-| Position from Start | Returns and displays the correct number of stops from the start. | 1 |
-| Position from End | Returns and displays the correct number of stops from the end. | 1 |
-| Next Stop | Returns and displays the next destination when one exists and handles the final stop. | 1 |
-| | **Total** | **4** |
+| Menu Controls | Shows the lookup and exit options, returns to the menu after a lookup, and exits when selected. | 1 |
+| Data Structure Manipulation | Uses the route tuple to look up a destination and report both stop counts, the next destination, or the final stop. | 1 |
+| Input Validation | Explains out-of-range menu choices and destinations outside the route, and lets the user try again. | 1 |
+| Error Handling | Handles a menu entry that cannot be converted to an integer, explains the error, and lets the user retry. | 1 |
+|  | **Total** | **4** |
 
 ## Testing Before Submission
-
 Use pytest to check your programs before submitting.
 
 You can install `pytest` again for this project with:
@@ -150,4 +160,4 @@ You can run your project tests with
 pytest tests
 ```
 
-To run one suite from the assignment folder, use `pytest tests/test_basic.py` for Basic or `pytest tests/test_advanced.py` for Advanced. If a test fails, read the failure message and the rubric criterion it lists.
+To run one suite from the assignment folder, use `pytest tests/test_basic.py` for Basic or `pytest tests/test_advanced.py` for Advanced. Read the **RUBRIC** breakdown to see the marks for each criterion and the total for each suite.
